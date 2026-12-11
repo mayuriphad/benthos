@@ -4,6 +4,7 @@ package pure
 
 import (
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -282,4 +283,30 @@ retry:
 	assert.Equal(t, uint32(2), bazCalls)
 
 	require.NoError(t, p.Close(t.Context()))
+}
+
+func TestRetryDropsEmptyBatches(t *testing.T) {
+	for _, parallel := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parallel=%t", parallel), func(t *testing.T) {
+			conf, err := testutil.ProcessorFromYAML(fmt.Sprintf(`retry:
+  parallel: %t
+  processors:
+    - mapping: root = if content().string() == "drop" { deleted() } else { content() }
+`, parallel))
+			require.NoError(t, err)
+			proc, err := mock.NewManager().NewProcessor(conf)
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, proc.Close(t.Context())) })
+
+			got, err := proc.ProcessBatch(t.Context(), message.Batch{message.NewPart([]byte("drop"))})
+			require.NoError(t, err)
+			require.Empty(t, got)
+
+			got, err = proc.ProcessBatch(t.Context(), message.Batch{message.NewPart([]byte("drop")), message.NewPart([]byte("keep"))})
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			require.Len(t, got[0], 1)
+			assert.Equal(t, "keep", string(got[0][0].AsBytes()))
+		})
+	}
 }

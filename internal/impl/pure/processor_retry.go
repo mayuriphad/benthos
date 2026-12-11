@@ -198,6 +198,9 @@ func (r *retryProc) ProcessBatch(ctx *processor.BatchProcContext, msgs message.B
 			}
 		}
 	}
+	if len(resMsg) == 0 {
+		return nil, nil
+	}
 	return []message.Batch{resMsg}, nil
 }
 
